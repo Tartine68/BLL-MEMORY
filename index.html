@@ -1,12 +1,12 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#6f1d2b"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=3"><title>BLL Mémory</title></head><body>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#6f1d2b"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=6"><title>BLL Mémory</title></head><body>
 <main class="app centre" id="app"><p>Chargement des souvenirs…</p></main>
-<script src="bll.js?v=3"></script>
-<script src="sons.js?v=3"></script>
-<script src="peerjs.min.js?v=3"></script>
-<script src="qrcode.js?v=3"></script>
-<script src="mqtt.min.js?v=3"></script>
-<script src="relais.js?v=3"></script>
-<script src="jeu.js?v=3"></script>
+<script src="bll.js?v=6"></script>
+<script src="sons.js?v=6"></script>
+<script src="peerjs.min.js?v=6"></script>
+<script src="qrcode.js?v=6"></script>
+<script src="mqtt.min.js?v=6"></script>
+<script src="relais.js?v=6"></script>
+<script src="jeu.js?v=6"></script>
 <script>
 const $ = document.getElementById("app"); let D, code, peer, conn, essais = 0, vu = 0, relance, etat = "", chrono, qCour, monNom = mem.get("nom") || "";
 let pid = mem.get("pid"); if (!pid) { pid = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); mem.set("pid", pid) }
@@ -71,9 +71,9 @@ function afficher(m) {
   etat = "question"; page(true); qCour = { ...m, choisi: m.deja, rev: false }; const im = D.photos[m.ph];
   $.innerHTML = `<div class="haut"><span>Page ${m.i + 1} sur ${m.n}</span>${CHRONO}<span class="km">${m.pts} pts</span></div>
   <div class="tourne"><button class="photo ${m.i % 2 ? "d" : ""}" aria-label="Agrandir la photo"><img alt="Photo d'un Noël en famille" src="${im ? im.url : ""}"></button></div>
-  <h2 class="quest">${QUEST[m.type]}</h2><div class="choix ${m.type}">${m.choix.map((c, k) => `<button data-k="${k}">${esc(m.det ? c.jeu : c.vrai)}</button>`).join("")}</div><div id="suite" aria-live="polite"></div>`;
+  <h2 class="quest">${QUEST[m.type]}</h2>${ligneIndice(m.ind)}<div class="choix ${m.type}">${m.choix.map((c, k) => `<button data-k="${k}">${esc(m.det ? c.jeu : c.vrai)}</button>`).join("")}</div><div id="suite" aria-live="polite"></div>`;
   SONS.jouer("page"); const s = document.getElementById("suite"), moi = qCour;
-  chrono = lancerChrono($, m.passe || 0, () => { if (moi.choisi == null) { bloquer(null); s.innerHTML = '<div class="rep rate"><div class="b">Trop tard !</div></div>' ; moi.temps?.() } });
+  chrono = lancerChrono($, m.passe || 0, () => { if (moi.choisi == null) { bloquer(null); s.innerHTML = '<div class="rep rate"><div class="b">Trop tard !</div></div>' ; moi.temps?.() } }, () => { const b = m.off == null ? null : $.querySelector(`[data-k="${m.off}"]`); if (b && moi.choisi == null) { b.disabled = true; b.classList.add("barre") } });
   $.querySelector(".photo").onclick = () => { const z = document.createElement("button"); z.className = "zoom"; z.setAttribute("aria-label", "Fermer la photo"); z.innerHTML = `<img alt="" src="${im.url}">`; z.onclick = () => z.remove(); document.body.append(z); z.focus() };
   const bloquer = k => $.querySelectorAll("[data-k]").forEach((b, n) => { b.disabled = true; b.classList.toggle("choisi", n === k); b.classList.toggle("non", n !== k) });
   const recu = () => s.innerHTML = '<p>Réponse envoyée. On attend les autres…</p>';

@@ -1,9 +1,9 @@
 /* Règles communes au téléphone et à l'écran télé */
-const N = 20, SERIES = 5, DUREE = 20000;
+const N = 20, SERIES = 5, DUREE = 20000, AIDE = 10000;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const mem = { get: k => { try { return localStorage.getItem("bllm_" + k) } catch (e) { return null } }, set: (k, v) => { try { localStorage.setItem("bllm_" + k, v) } catch (e) {} } };
 const ANNEES = ["Deux mille dinde", "Deux mille houx", "Deux mille bûches", "Mille neuf cent sapin-dix", "L'an-guirlande", "L'an-dormi du canapé", "Deux mille treize à table", "L'an de graisse d'oie", "Deux mille neige", "Mille neuf cent quatre-vin-chaud"];
-const QUEST = { annee: "C'était en quelle année ?", lieu: "C'était où ?", dept: "C'était dans quel département ?" };
+const QUEST = { annee: "C'était en quelle année ?", lieu: "C'était où ?", dept: "C'était dans quel département ?" };
 const LOGO = '<div class="etiq"><h1>BLL<br>Mémory</h1><p>Les Noëls de la famille</p></div>';
 const CHRONO = `<div class="chrono" role="timer"><svg viewBox="0 0 66 66" aria-hidden="true"><circle cx="33" cy="33" r="29"/><circle cx="33" cy="33" r="29" pathLength="100"/></svg><span>${DUREE / 1000}</span></div>`;
 const points = (juste, e) => juste ? 500 + Math.round(500 * (1 - Math.min(DUREE, Math.max(0, e)) / DUREE)) : 0;
@@ -28,14 +28,19 @@ function fabriquer(D, ph, type, r) {
     const vu = new Set([moi[type]]); bon = moi[type]; choix = [{ vrai: bon, jeu: moi[type + "J"] }];
     for (const a of melange(Object.keys(L), r)) { const l = L[a]; if (!vu.has(l[type])) { vu.add(l[type]); choix.push({ vrai: l[type], jeu: l[type + "J"] }) } if (choix.length === 4) break }
   }
-  choix = melange(choix, r); return { ph, type, choix, bon: choix.findIndex(c => c.vrai === bon) };
+  choix = melange(choix, r); const b = choix.findIndex(c => c.vrai === bon);
+  /* off : mauvaise réponse barrée à mi-temps (jamais l'année fantaisiste, trop facile à écarter) */
+  const off = melange([0, 1, 2, 3].filter(k => k !== b && !(type === "annee" && !/^\d+$/.test(choix[k].vrai))), r)[0];
+  return { ph, type, choix, bon: b, ind: (moi.ind || {})[type] || "", off };
 }
+const ligneIndice = t => t ? `<p class="indice">Indice : ${esc(t)}</p>` : "";
 function solution(D, ph) { const p = D.photos[ph], l = D.lieux[p.y]; return [p.q.includes("annee") && "Noël " + p.y, p.q.includes("lieu") && l.lieu, (p.q.includes("lieu") || p.q.includes("dept")) && l.dept].filter(Boolean).join(", ") }
 /* Compte à rebours : dessine l'arc et le chiffre, tic-tac sur les 5 dernières secondes */
-function lancerChrono(racine, dejaPasse, fin) {
-  const ch = racine.querySelector(".chrono"), arc = ch.querySelectorAll("circle")[1], chif = ch.querySelector("span"), t0 = performance.now() - dejaPasse; let sec = -1, raf, arret = false;
+function lancerChrono(racine, dejaPasse, fin, aide) {
+  const ch = racine.querySelector(".chrono"), arc = ch.querySelectorAll("circle")[1], chif = ch.querySelector("span"), t0 = performance.now() - dejaPasse; let sec = -1, raf, arret = false, aidee = false;
   const tic = () => { if (arret) return; const e = performance.now() - t0, n = Math.max(0, Math.ceil((DUREE - e) / 1000)); arc.style.strokeDashoffset = Math.min(100, e / DUREE * 100);
     if (n !== sec) { sec = n; chif.textContent = n; if (n <= 5 && n > 0) { ch.classList.add("vite"); SONS.jouer("tic", n % 2 === 0) } }
+    if (aide && !aidee && e >= AIDE) { aidee = true; aide() }
     if (e >= DUREE) { arret = true; ch.classList.remove("vite"); return fin() } raf = requestAnimationFrame(tic) };
   tic(); return { ecoule: () => performance.now() - t0, stop() { arret = true; cancelAnimationFrame(raf); ch.classList.remove("vite") } };
 }

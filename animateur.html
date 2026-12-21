@@ -1,14 +1,15 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#6f1d2b"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=3"><title>BLL Mémory : écran télé</title><link rel="stylesheet" href="tele.css?v=3"></head><body>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#6f1d2b"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=6"><title>BLL Mémory : écran télé</title><link rel="stylesheet" href="tele.css?v=6"></head><body>
 <main class="app centre" id="app"><p>Chargement des souvenirs…</p></main>
-<script src="bll.js?v=3"></script>
-<script src="sons.js?v=3"></script>
-<script src="peerjs.min.js?v=3"></script>
-<script src="qrcode.js?v=3"></script>
-<script src="mqtt.min.js?v=3"></script>
-<script src="relais.js?v=3"></script>
-<script src="jeu.js?v=3"></script>
+<button id="plein" aria-label="Plein écran" title="Plein écran (touche F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.5"/></svg><span>Plein écran</span></button>
+<script src="bll.js?v=6"></script>
+<script src="sons.js?v=6"></script>
+<script src="peerjs.min.js?v=6"></script>
+<script src="qrcode.js?v=6"></script>
+<script src="mqtt.min.js?v=6"></script>
+<script src="relais.js?v=6"></script>
+<script src="jeu.js?v=6"></script>
 <script>
-const $ = document.getElementById("app"); let D, code, peer, chrono, serie = 1, det = true, phase = "salle", J = {}, qs = [], cur = null, suite, pause = false;
+const $ = document.getElementById("app"); let D, code, peer, chrono, serie = 1, det = true, aides = true, phase = "salle", J = {}, qs = [], cur = null, suite, pause = false;
 /* J : pid -> { nom, pts, res, c (connexion ouverte ou null) } */
 function page(p) { $.className = p ? "tele" : "app centre"; document.body.className = p === "q" ? "page" : ""; chrono?.stop() }
 
@@ -52,20 +53,21 @@ function remettre(j) {
   else if (phase === "fin") dire(j, bilan(j)); else if (cur.rev) dire(j, { t: "pret" }); else envoyerQ(j);
 }
 const bilan = j => ({ t: "fin", pts: j.pts, res: j.res, rang: rang(j), nb: classement().length });
-function envoyerQ(j) { const q = cur.q; dire(j, { t: "q", i: cur.i, n: qs.length, ph: q.ph, type: q.type, choix: q.choix, det, pts: j.pts, passe: performance.now() - cur.t0, deja: cur.rep.get(j)?.k ?? null }) }
+function envoyerQ(j) { const q = cur.q; dire(j, { t: "q", i: cur.i, n: qs.length, ph: q.ph, type: q.type, choix: q.choix, det, ind: aides ? q.ind : "", off: aides ? q.off : null, pts: j.pts, passe: performance.now() - cur.t0, deja: cur.rep.get(j)?.k ?? null }) }
 /* Salle d'attente */
 function salle() {
   phase = "salle"; page("t"); 
   let sauve = null; try { sauve = JSON.parse(mem.get("partie") || "null") } catch (e) {} if (sauve && Date.now() - sauve.quand > 72e5) sauve = null;
   $.innerHTML = `<section class="gauche"><div class="etiq"><h1>BLL Mémory</h1><div class="qr">${qrInvitation(code)}</div><p>Scanne avec ton téléphone</p><p class="mots">ou tape : ${esc(code)}</p></div></section>
   <section class="droite"><h2 class="gros" id="nb"></h2><div class="noms" id="noms"></div><p class="err" id="lien" role="status"></p>
-  <div class="regl"><div class="ch">Série de ${N} questions<div class="etapes">${[1, 2, 3, 4, 5, 0].map(m => `<button data-m="${m}" aria-pressed="${m === serie}">${m || "Hasard"}</button>`).join("")}</div></div><div class="ch">Noms des lieux<div class="mode"><button data-j="1" aria-pressed="${det}">Détournés</button><button data-j="0" aria-pressed="${!det}">Vrais noms</button></div></div></div>
+  <div class="regl"><div class="ch">Série de ${N} questions<div class="etapes">${[1, 2, 3, 4, 5, 0].map(m => `<button data-m="${m}" aria-pressed="${m === serie}">${m || "Hasard"}</button>`).join("")}</div></div><div class="ch">Noms des lieux<div class="mode"><button data-j="1" aria-pressed="${det}">Détournés</button><button data-j="0" aria-pressed="${!det}">Vrais noms</button></div></div><div class="ch">Indices<div class="mode"><button data-a="1" aria-pressed="${aides}">Avec</button><button data-a="0" aria-pressed="${!aides}">Sans</button></div></div></div>
   <button class="aller" id="go">Ouvrir l'album</button><div class="bas">${sauve ? `<button class="son" id="rep">Reprendre la partie à la question ${sauve.i + 1}</button>` : ""}<button class="son" id="bs"></button></div></section>`;
   $.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { serie = +b.dataset.m; $.querySelectorAll("[data-m]").forEach(x => x.setAttribute("aria-pressed", x === b)) });
   $.querySelectorAll("[data-j]").forEach(b => b.onclick = () => { det = b.dataset.j === "1"; $.querySelectorAll("[data-j]").forEach(x => x.setAttribute("aria-pressed", x === b)) });
-  document.getElementById("go").onclick = () => { Object.values(J).forEach(j => { j.pts = 0; j.res = [] }); qs = tirer(D, serie); depart(0) };
+  $.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { aides = b.dataset.a === "1"; $.querySelectorAll("[data-a]").forEach(x => x.setAttribute("aria-pressed", x === b)) });
+  document.getElementById("go").onclick = () => { pleinEcran(true); Object.values(J).forEach(j => { j.pts = 0; j.res = [] }); qs = tirer(D, serie); depart(0) };
   const bs = document.getElementById("bs"), ms = () => bs.textContent = SONS.actif ? "Couper le son" : "Remettre le son"; ms(); bs.onclick = () => { SONS.basculer(); ms() };
-  if (sauve) document.getElementById("rep").onclick = () => { qs = sauve.qs; det = sauve.det; for (const [k, v] of Object.entries(sauve.J)) { const j = J[k] ||= { nom: v.nom, c: null }; j.pts = v.pts; j.res = v.res } depart(sauve.i) };
+  if (sauve) document.getElementById("rep").onclick = () => { pleinEcran(true); qs = sauve.qs; det = sauve.det; for (const [k, v] of Object.entries(sauve.J)) { const j = J[k] ||= { nom: v.nom, c: null }; j.pts = v.pts; j.res = v.res } depart(sauve.i) };
   majSalle();
 }
 function majSalle() { if (phase !== "salle" || !document.getElementById("nb")) return; const p = presents(); document.getElementById("nb").textContent = p.length === 0 ? "On attend les joueurs" : p.length === 1 ? "1 joueur est là" : p.length + " joueurs sont là"; document.getElementById("noms").innerHTML = p.map(j => `<span>${esc(j.nom)}</span>`).join(""); document.getElementById("lien").textContent = relaisPret() && !/autre écran/.test(etatLien) ? "" : etatLien; document.getElementById("go").disabled = !p.length }
@@ -76,13 +78,13 @@ function depart(i) {
 function poser(i) {
   clearTimeout(suite); phase = "q"; page("q"); const q = qs[i]; cur = { i, q, t0: performance.now(), rep: new Map(), rev: false };
   $.innerHTML = `<section class="gauche"><div class="tourne"><div class="photo ${i % 2 ? "d" : ""}"><img alt="" src="${D.photos[q.ph].url}"></div></div></section>
-  <section class="droite"><div class="haut"><span>Page ${i + 1} sur ${qs.length}</span>${CHRONO}<span id="recu"></span></div><h2 class="gros">${QUEST[q.type]}</h2><div class="choix">${q.choix.map(c => `<button disabled>${esc(det ? c.jeu : c.vrai)}</button>`).join("")}</div><div id="suite"></div></section><aside class="retard">${qrInvitation(code)}<span>Rejoindre</span></aside>`;
+  <section class="droite"><div class="haut"><span>Page ${i + 1} sur ${qs.length}</span>${CHRONO}<span id="recu"></span></div><h2 class="gros">${QUEST[q.type]}</h2>${ligneIndice(aides ? q.ind : "")}<div class="choix">${q.choix.map(c => `<button disabled>${esc(det ? c.jeu : c.vrai)}</button>`).join("")}</div><div id="suite"></div></section><aside class="retard">${qrInvitation(code)}<span>Rejoindre</span></aside>`;
   SONS.jouer("page"); presents().forEach(envoyerQ); compter();
-  chrono = lancerChrono($, 0, () => setTimeout(() => reveler(i), 700));
+  chrono = lancerChrono($, 0, () => setTimeout(() => reveler(i), 700), () => { if (aides) $.querySelectorAll(".choix button")[q.off]?.classList.add("barre") });
 }
 function compter() { if (phase !== "q" || !cur || cur.rev) return; const p = presents(), n = p.filter(j => cur.rep.has(j)).length; document.getElementById("recu").textContent = `${cur.rep.size} réponse${cur.rep.size > 1 ? "s" : ""} sur ${Math.max(p.length, cur.rep.size)}`; if (p.length && n === p.length && cur.rep.size) { const i = cur.i; setTimeout(() => reveler(i), 600) } }
 function reveler(i) {
-  if (!cur || cur.i !== i || cur.rev || phase !== "q") return; cur.rev = true; chrono.stop(); const q = cur.q, nb = [0, 0, 0, 0]; let justes = 0;
+  if (!cur || cur.i !== i || cur.rev || phase !== "q") return; cur.rev = true; chrono.stop(); $.classList.add("revele"); const q = cur.q, nb = [0, 0, 0, 0]; let justes = 0;
   Object.values(J).forEach(j => { if (!j.c && !j.res.length && !cur.rep.has(j)) return; while (j.res.length < i) j.res.push(false); const r = cur.rep.get(j); j.g = r ? points(r.k === q.bon, r.e) : 0; if (r) nb[r.k]++; if (j.g) justes++; j.pts += j.g; j.res[i] = j.g > 0 });
   const cl = classement(); presents().forEach(j => dire(j, { t: "rev", i, bon: q.bon, g: j.g || 0, pts: j.pts, rang: rang(j), nb: cl.length }));
   SONS.jouer(justes ? "bon" : "faux");
@@ -91,12 +93,22 @@ function reveler(i) {
   document.getElementById("suite").innerHTML = `<div class="rep"><div class="b">${esc(solution(D, q.ph))}</div></div><ol class="top">${cl.slice(0, 5).map(j => `<li><span>${rang(j)}. ${esc(j.nom)}</span><span>${j.pts}${j.g ? ` <small>+${j.g}</small>` : ""}</span></li>`).join("")}</ol><div class="bas"><button class="son" id="pa">Pause</button><button class="son" id="su">${der ? "Voir le classement" : "Page suivante"}</button></div>`;
   mem.set("partie", der ? "" : JSON.stringify({ quand: Date.now(), i: i + 1, qs, det, J: Object.fromEntries(Object.entries(J).map(([k, j]) => [k, { nom: j.nom, pts: j.pts, res: j.res }])) }));
   const aller = () => { clearTimeout(suite); if (cur.i !== i || phase !== "q") return; der ? fin() : poser(i + 1) }; pause = false; suite = setTimeout(aller, 8000);
-  document.getElementById("su").onclick = aller; document.getElementById("pa").onclick = e => { pause = !pause; clearTimeout(suite); e.target.textContent = pause ? "Reprendre" : "Pause"; if (!pause) suite = setTimeout(aller, 3000) };
+  document.getElementById("su").onclick = aller; document.getElementById("pa").onclick = e => { pause = !pause; clearTimeout(suite); document.getElementById("pa").textContent = pause ? "Reprendre" : "Pause"; if (!pause) suite = setTimeout(aller, 3000) };
 }
 function fin() {
   phase = "fin"; page("t"); const cl = classement(); presents().forEach(j => dire(j, bilan(j))); SONS.jouer("fin");
   $.innerHTML = `<section class="gauche"><div class="etiq"><p>L'album est à</p><h1>${esc(cl.filter(j => cl[0] && j.pts === cl[0].pts).map(j => j.nom).join(" et ") || "personne")}</h1><p>${cl[0] ? cl[0].pts + " points" : ""}</p></div></section><section class="droite"><h2 class="gros">Classement</h2><ol class="top long">${cl.map(j => `<li><span>${rang(j)}. ${esc(j.nom)}</span><span>${j.pts}</span></li>`).join("")}</ol><button class="aller" id="re">Nouvelle série</button></section>`;
   document.getElementById("re").onclick = () => { for (const k in J) if (!J[k].c) delete J[k]; if (serie) serie = serie % SERIES + 1; salle(); presents().forEach(j => dire(j, { t: "salle" })) };
 }
+/* Plein écran : bouton, touche F, et automatique au départ de la partie. Échap pour sortir. */
+const racine = document.documentElement, enPlein = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+async function pleinEcran(oui) { try { if (oui === enPlein()) return; if (oui) await (racine.requestFullscreen || racine.webkitRequestFullscreen).call(racine); else await (document.exitFullscreen || document.webkitExitFullscreen).call(document) } catch (e) {} }
+const bPlein = document.getElementById("plein"); if (!(racine.requestFullscreen || racine.webkitRequestFullscreen)) bPlein.hidden = true;
+bPlein.onclick = () => { pleinEcran(!enPlein()); bPlein.blur() };
+["fullscreenchange", "webkitfullscreenchange"].forEach(e => document.addEventListener(e, () => { document.body.parentNode.classList.toggle("plein", enPlein()); garderAllume() }));
+/* La souris et le bouton s'effacent quand on ne touche à rien */
+let repos; const bouger = () => { racine.classList.remove("repos"); clearTimeout(repos); repos = setTimeout(() => racine.classList.add("repos"), 3000) }; ["mousemove", "mousedown", "keydown", "touchstart"].forEach(e => addEventListener(e, bouger, { passive: true })); bouger();
+addEventListener("keydown", e => { if (/INPUT|SELECT/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "f" || e.key === "F") pleinEcran(!enPlein()); else if (e.key === "ArrowRight") document.getElementById("su")?.click(); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); document.getElementById("pa")?.click() } });
 demarrer();
 </script></body></html>
