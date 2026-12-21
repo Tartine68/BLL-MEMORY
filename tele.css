@@ -1,0 +1,22 @@
+/* Écran télé */
+.tele{min-height:100dvh;display:grid;grid-template-columns:1fr 1fr;gap:4vw;align-items:center;padding:3vh 4vw;font-size:clamp(16px,1.5vw,30px)}
+body:not(.page) .tele{padding-left:7vw;background:linear-gradient(90deg,var(--dos) 3.5vw,transparent 3.5vw)}
+.tele section{display:flex;flex-direction:column;gap:2.2vh}.tele button{font-size:1em}
+.tele .etiq{padding:5vh 2vw 4vh}.tele .etiq h1{font-size:clamp(44px,6.4vw,130px)}.tele .etiq p{font-size:1.25em}
+.qr{width:min(24vw,46vh);margin:2vh auto 0;background:#fff}.qr svg{display:block;width:100%;height:auto}
+.gros{font-size:clamp(34px,3.6vw,76px)}
+.noms{display:flex;flex-wrap:wrap;gap:.6em;min-height:3em;align-content:flex-start}.noms span{background:var(--pap);color:var(--cuir);padding:.4em .8em .2em;font-size:1.15em;transform:rotate(-1deg)}.noms span:nth-child(even){transform:rotate(1.2deg)}
+.regl{display:grid;gap:1.6vh}.tele .etapes{grid-template-columns:repeat(5,1fr) 2fr}.tele .aller{font-size:1.4em;min-height:2.8em}.tele .aller:disabled{background:#8d7a53;color:#3a0d16}
+.bas{display:flex;gap:2em}
+.tele .photo{margin:0 auto;padding:.8vw}.tele .photo img{max-height:80vh;max-width:100%;min-width:34vw}
+.tele .chrono{width:clamp(76px,7vw,150px);height:clamp(76px,7vw,150px);font-size:clamp(38px,3.8vw,82px)}
+.tele .choix{gap:1.1vw}.tele .choix button{min-height:11vh;font-size:1.25em;color:var(--encre)}.tele .choix small{font-size:.72em}
+.tele .choix em{position:absolute;top:-.5em;right:-.4em;font-style:normal;background:var(--cuir);color:#fff;border-radius:50%;width:1.8em;height:1.8em;display:grid;place-items:center;padding-top:.2em;font-size:.85em}
+.tele .rep .b{font-size:clamp(26px,2.5vw,52px)}
+.top{list-style:none;margin:0;padding:0}.top li{display:flex;justify-content:space-between;gap:1em;padding:.35em 0 .1em;border-bottom:2px solid #fbf7ee40}.top small{color:var(--or)}
+.top.long{columns:1;font-size:1.15em;max-height:62vh;overflow:auto}
+.rebours{grid-column:1/-1;text-align:center;font-size:50vh}
+@media (max-width:760px){.tele{grid-template-columns:1fr;align-items:start}body:not(.page) .tele{padding-left:28px;background:none}.qr{width:min(56vw,260px)}.tele .photo img{max-height:36vh;min-width:0}}
+.tele .etiq .mots{font-size:1em;margin-top:.2em}
+.retard{position:fixed;left:1.2vw;bottom:1.2vw;display:flex;align-items:flex-end;gap:.6em;font-size:.85em}.retard svg{width:8.5vw;height:8.5vw;display:block}
+@media (max-width:760px){.retard{display:none}}

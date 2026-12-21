@@ -1,0 +1,96 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#6f1d2b"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css"><title>BLL Mémory : écran télé</title><link rel="stylesheet" href="tele.css"></head><body>
+<main class="app centre" id="app"><p>Chargement des souvenirs…</p></main>
+<script src="bll.js"></script>
+<script src="sons.js"></script>
+<script src="peerjs.min.js"></script>
+<script src="qrcode.js"></script>
+<script src="jeu.js"></script>
+<script>
+const $ = document.getElementById("app"); let D, code, peer, chrono, serie = 1, det = true, phase = "salle", J = {}, qs = [], cur = null, suite, pause = false;
+/* J : pid -> { nom, pts, res, c (connexion ouverte ou null) } */
+function page(p) { $.className = p ? "tele" : "app centre"; document.body.className = p === "q" ? "page" : ""; chrono?.stop() }
+
+async function demarrer() { code = decodeURIComponent(location.hash.slice(1)) || mem.get("code") || ""; code ? charger() : demanderCode("") }
+function demanderCode(msg) {
+  page(false);
+  $.innerHTML = LOGO + `<p>Tape les trois mots de la famille.</p><form class="ch"><label class="ch">Code<input id="c" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="mot-mot-mot"></label><p class="err" role="alert">${esc(msg)}</p><button class="aller">Entrer</button></form>`;
+  $.querySelector("form").onsubmit = e => { e.preventDefault(); code = document.getElementById("c").value.trim().toLowerCase().replace(/\s+/g, "-"); charger() };
+}
+async function charger() {
+  page(false); $.innerHTML = LOGO + '<p role="status">Chargement des souvenirs…</p>';
+  try { D = await chargerPack(code); mem.set("code", code); try { history.replaceState(null, "", "#" + code) } catch (e) {} ouvrirSalle(); salle() }
+  catch (e) {
+    if (e.message === "code") { mem.set("code", ""); return demanderCode("Ce code n'ouvre pas les photos. Vérifie-le et réessaie.") }
+    $.innerHTML = LOGO + '<p class="err" role="alert">Les photos ne se chargent pas. Vérifie ta connexion.</p><button class="aller">Réessayer</button>'; $.querySelector("button").onclick = charger;
+  }
+}
+
+const presents = () => Object.values(J).filter(j => j.c && j.c.open), classement = () => Object.values(J).filter(j => j.c || j.res.length).sort((a, b) => b.pts - a.pts);
+const rang = j => 1 + classement().filter(x => x.pts > j.pts).length;
+const dire = (j, m) => { try { j.c && j.c.open && j.c.send(m) } catch (e) {} };
+let etatLien = "Ouverture de la salle…";
+async function ouvrirSalle() {
+  const id = await idSalle(code); try { peer?.destroy() } catch (e) {} const p = peer = creerPeer(id);
+  p.on("open", () => { etatLien = ""; majSalle() });
+  p.on("connection", c => { let moi = null;
+    c.on("data", m => { if (!m || typeof m !== "object") return;
+      if (m.t === "moi" && typeof m.pid === "string" && m.pid.length < 60) { moi = J[m.pid] ||= { nom: "", pts: 0, res: [], c: null }; if (moi.c && moi.c !== c) try { moi.c.close() } catch (e) {} moi.c = c; moi.nom = String(m.nom || "Mystère").trim().slice(0, 20) || "Mystère"; remettre(moi, m.pid); majSalle(); if (phase === "salle") SONS.jouer("tic", true) }
+      else if (m.t === "r" && moi && cur && !cur.rev && m.i === cur.i && Number.isInteger(m.k) && m.k >= 0 && m.k < 4 && !cur.rep.has(moi)) { const reel = performance.now() - cur.t0; cur.rep.set(moi, { k: m.k, e: Math.min(reel, Math.max(reel - 2500, +m.e || 0)) }); compter() } });
+    const part = () => { if (moi && moi.c === c) { moi.c = null; majSalle(); compter() } }; c.on("close", part); c.on("error", part) });
+  p.on("disconnected", () => setTimeout(() => { try { p === peer && !p.destroyed && p.reconnect() } catch (e) {} }, 2000));
+  p.on("error", e => { if (p !== peer) return; if (e.type === "unavailable-id") { etatLien = "Un autre écran animateur est déjà ouvert, ou vient d'être fermé. On réessaie…"; majSalle(); setTimeout(() => p === peer && ouvrirSalle(), 4000) } else if (["network", "server-error", "socket-error", "socket-closed"].includes(e.type)) { etatLien = "Pas de connexion internet pour relier les téléphones. On réessaie…"; majSalle(); setTimeout(() => p === peer && !p.open && ouvrirSalle(), 5000) } });
+}
+setInterval(() => presents().forEach(j => dire(j, { t: "ping" })), 3000);
+function remettre(j) {
+  if (phase === "salle") dire(j, { t: "salle" }); else if (phase === "pret") dire(j, { t: "pret" });
+  else if (phase === "fin") dire(j, bilan(j)); else if (cur.rev) dire(j, { t: "pret" }); else envoyerQ(j);
+}
+const bilan = j => ({ t: "fin", pts: j.pts, res: j.res, rang: rang(j), nb: classement().length });
+function envoyerQ(j) { const q = cur.q; dire(j, { t: "q", i: cur.i, n: qs.length, ph: q.ph, type: q.type, choix: q.choix, det, pts: j.pts, passe: performance.now() - cur.t0, deja: cur.rep.get(j)?.k ?? null }) }
+/* Salle d'attente */
+function salle() {
+  phase = "salle"; page("t"); 
+  let sauve = null; try { sauve = JSON.parse(mem.get("partie") || "null") } catch (e) {} if (sauve && Date.now() - sauve.quand > 72e5) sauve = null;
+  $.innerHTML = `<section class="gauche"><div class="etiq"><h1>BLL Mémory</h1><div class="qr">${qrInvitation(code)}</div><p>Scanne avec ton téléphone</p><p class="mots">ou tape : ${esc(code)}</p></div></section>
+  <section class="droite"><h2 class="gros" id="nb"></h2><div class="noms" id="noms"></div><p class="err" id="lien" role="status"></p>
+  <div class="regl"><div class="ch">Série de ${N} questions<div class="etapes">${[1, 2, 3, 4, 5, 0].map(m => `<button data-m="${m}" aria-pressed="${m === serie}">${m || "Hasard"}</button>`).join("")}</div></div><div class="ch">Noms des lieux<div class="mode"><button data-j="1" aria-pressed="${det}">Détournés</button><button data-j="0" aria-pressed="${!det}">Vrais noms</button></div></div></div>
+  <button class="aller" id="go">Ouvrir l'album</button><div class="bas">${sauve ? `<button class="son" id="rep">Reprendre la partie à la question ${sauve.i + 1}</button>` : ""}<button class="son" id="bs"></button></div></section>`;
+  $.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { serie = +b.dataset.m; $.querySelectorAll("[data-m]").forEach(x => x.setAttribute("aria-pressed", x === b)) });
+  $.querySelectorAll("[data-j]").forEach(b => b.onclick = () => { det = b.dataset.j === "1"; $.querySelectorAll("[data-j]").forEach(x => x.setAttribute("aria-pressed", x === b)) });
+  document.getElementById("go").onclick = () => { Object.values(J).forEach(j => { j.pts = 0; j.res = [] }); qs = tirer(D, serie); depart(0) };
+  const bs = document.getElementById("bs"), ms = () => bs.textContent = SONS.actif ? "Couper le son" : "Remettre le son"; ms(); bs.onclick = () => { SONS.basculer(); ms() };
+  if (sauve) document.getElementById("rep").onclick = () => { qs = sauve.qs; det = sauve.det; for (const [k, v] of Object.entries(sauve.J)) { const j = J[k] ||= { nom: v.nom, c: null }; j.pts = v.pts; j.res = v.res } depart(sauve.i) };
+  majSalle();
+}
+function majSalle() { if (phase !== "salle" || !document.getElementById("nb")) return; const p = presents(); document.getElementById("nb").textContent = p.length === 0 ? "On attend les joueurs" : p.length === 1 ? "1 joueur est là" : p.length + " joueurs sont là"; document.getElementById("noms").innerHTML = p.map(j => `<span>${esc(j.nom)}</span>`).join(""); document.getElementById("lien").textContent = etatLien; document.getElementById("go").disabled = !p.length }
+function depart(i) {
+  SONS.reveil(); garderAllume(); phase = "pret"; pause = false; presents().forEach(j => dire(j, { t: "pret" })); page("t"); let n = 3;
+  const c = () => { if (!n) return poser(i); $.innerHTML = `<div class="rebours b">${n}</div>`; SONS.jouer("tic", n % 2 === 0); n--; setTimeout(c, 1000) }; c();
+}
+function poser(i) {
+  clearTimeout(suite); phase = "q"; page("q"); const q = qs[i]; cur = { i, q, t0: performance.now(), rep: new Map(), rev: false };
+  $.innerHTML = `<section class="gauche"><div class="tourne"><div class="photo ${i % 2 ? "d" : ""}"><img alt="" src="${D.photos[q.ph].url}"></div></div></section>
+  <section class="droite"><div class="haut"><span>Page ${i + 1} sur ${qs.length}</span>${CHRONO}<span id="recu"></span></div><h2 class="gros">${QUEST[q.type]}</h2><div class="choix">${q.choix.map(c => `<button disabled>${esc(det ? c.jeu : c.vrai)}</button>`).join("")}</div><div id="suite"></div></section><aside class="retard">${qrInvitation(code)}<span>Rejoindre</span></aside>`;
+  SONS.jouer("page"); presents().forEach(envoyerQ); compter();
+  chrono = lancerChrono($, 0, () => setTimeout(() => reveler(i), 700));
+}
+function compter() { if (phase !== "q" || !cur || cur.rev) return; const p = presents(), n = p.filter(j => cur.rep.has(j)).length; document.getElementById("recu").textContent = `${cur.rep.size} réponse${cur.rep.size > 1 ? "s" : ""} sur ${Math.max(p.length, cur.rep.size)}`; if (p.length && n === p.length && cur.rep.size) { const i = cur.i; setTimeout(() => reveler(i), 600) } }
+function reveler(i) {
+  if (!cur || cur.i !== i || cur.rev || phase !== "q") return; cur.rev = true; chrono.stop(); const q = cur.q, nb = [0, 0, 0, 0]; let justes = 0;
+  Object.values(J).forEach(j => { if (!j.c && !j.res.length && !cur.rep.has(j)) return; while (j.res.length < i) j.res.push(false); const r = cur.rep.get(j); j.g = r ? points(r.k === q.bon, r.e) : 0; if (r) nb[r.k]++; if (j.g) justes++; j.pts += j.g; j.res[i] = j.g > 0 });
+  const cl = classement(); presents().forEach(j => dire(j, { t: "rev", i, bon: q.bon, g: j.g || 0, pts: j.pts, rang: rang(j), nb: cl.length }));
+  SONS.jouer(justes ? "bon" : "faux");
+  $.querySelectorAll(".choix button").forEach((b, k) => { const c = q.choix[k]; b.className = k === q.bon ? "ok" : "non"; b.innerHTML = `${esc(det ? c.jeu : c.vrai)}${det && c.jeu !== c.vrai ? `<small>${esc(c.vrai)}</small>` : ""}${nb[k] ? `<em>${nb[k]}</em>` : ""}` });
+  const der = i + 1 === qs.length;
+  document.getElementById("suite").innerHTML = `<div class="rep"><div class="b">${esc(solution(D, q.ph))}</div></div><ol class="top">${cl.slice(0, 5).map(j => `<li><span>${rang(j)}. ${esc(j.nom)}</span><span>${j.pts}${j.g ? ` <small>+${j.g}</small>` : ""}</span></li>`).join("")}</ol><div class="bas"><button class="son" id="pa">Pause</button><button class="son" id="su">${der ? "Voir le classement" : "Page suivante"}</button></div>`;
+  mem.set("partie", der ? "" : JSON.stringify({ quand: Date.now(), i: i + 1, qs, det, J: Object.fromEntries(Object.entries(J).map(([k, j]) => [k, { nom: j.nom, pts: j.pts, res: j.res }])) }));
+  const aller = () => { clearTimeout(suite); if (cur.i !== i || phase !== "q") return; der ? fin() : poser(i + 1) }; pause = false; suite = setTimeout(aller, 8000);
+  document.getElementById("su").onclick = aller; document.getElementById("pa").onclick = e => { pause = !pause; clearTimeout(suite); e.target.textContent = pause ? "Reprendre" : "Pause"; if (!pause) suite = setTimeout(aller, 3000) };
+}
+function fin() {
+  phase = "fin"; page("t"); const cl = classement(); presents().forEach(j => dire(j, bilan(j))); SONS.jouer("fin");
+  $.innerHTML = `<section class="gauche"><div class="etiq"><p>L'album est à</p><h1>${esc(cl.filter(j => cl[0] && j.pts === cl[0].pts).map(j => j.nom).join(" et ") || "personne")}</h1><p>${cl[0] ? cl[0].pts + " points" : ""}</p></div></section><section class="droite"><h2 class="gros">Classement</h2><ol class="top long">${cl.map(j => `<li><span>${rang(j)}. ${esc(j.nom)}</span><span>${j.pts}</span></li>`).join("")}</ol><button class="aller" id="re">Nouvelle série</button></section>`;
+  document.getElementById("re").onclick = () => { for (const k in J) if (!J[k].c) delete J[k]; if (serie) serie = serie % SERIES + 1; salle(); presents().forEach(j => dire(j, { t: "salle" })) };
+}
+demarrer();
+</script></body></html>

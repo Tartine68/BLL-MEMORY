@@ -1,0 +1,26 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#2f4a43"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css"><title>BLL Mémory : atelier photos</title>
+<style>body{background:var(--page)}.app{width:min(900px,100%)}h1{font-size:44px}.gr{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}.ca{background:var(--pap);color:var(--encre);padding:10px;display:flex;flex-direction:column;gap:8px}.ca select{background:#fff}.ca img{width:100%;height:140px;object-fit:contain;background:#1d312c}.ca label{display:flex;gap:8px;align-items:center;min-height:30px}.ca input{width:22px;height:22px;accent-color:#6f1d2b}.ca button{background:#dcd8cc;min-height:44px}.barre{position:sticky;bottom:0;background:#1d312c;padding:12px;display:flex;gap:12px;flex-wrap:wrap;align-items:end}.barre .aller{width:auto}</style></head><body>
+<main class="app" id="app"><h1>Atelier photos</h1><p>Ajoute ici tes montages. Tout se passe dans ton navigateur : rien n'est envoyé.</p>
+<form id="f"><label class="ch">Code de la famille<input id="c" autocomplete="off"></label><p class="err" id="e" role="alert"></p><button class="aller">Ouvrir les photos</button></form>
+<section id="s" hidden><div class="gr" id="g"></div><div class="barre"><label class="ch">Ajouter des photos<input type="file" id="a" accept="image/*" multiple></label><button class="aller" id="d">Télécharger photos.bll</button><span id="n" role="status"></span></div></section></main>
+<script src="bll.js"></script><script>
+const $ = i => document.getElementById(i), Q = { annee: "Année", lieu: "Lieu", dept: "Département" }; let D, code;
+$("c").value = decodeURIComponent(location.hash.slice(1));
+$("f").onsubmit = async e => { e.preventDefault(); $("e").textContent = ""; code = $("c").value;
+  try { const r = await fetch("photos.bll", { cache: "no-cache" }); if (!r.ok) throw new Error("reseau"); D = await BLL.ouvrir(await r.arrayBuffer(), code); $("f").hidden = true; $("s").hidden = false; dessiner() }
+  catch (x) { $("e").textContent = x.message === "code" ? "Ce code n'ouvre pas les photos." : "Le fichier photos.bll est introuvable." } };
+function dessiner(msg) { const g = $("g"); g.textContent = "";
+  D.photos.forEach(p => { const c = document.createElement("div"); c.className = "ca";
+    c.innerHTML = `<img alt="" src="${p.url}"><select aria-label="Noël">${p.y ? "" : '<option value="">Quel Noël ?</option>'}${Object.keys(D.lieux).map(y => `<option value="${y}"></option>`).join("")}</select>${Object.keys(Q).map(k => `<label><input type="checkbox" value="${k}" ${p.q.includes(k) ? "checked" : ""}>${Q[k]}</label>`).join("")}<label><input type="checkbox" class="mt" ${p.m ? "checked" : ""}>Photo montage</label><button>Retirer</button>`;
+    const s = c.querySelector("select"); [...s.options].forEach(o => { if (o.value) o.textContent = o.value + " - " + D.lieux[o.value].lieu }); s.value = p.y; s.onchange = () => p.y = s.value;
+    c.querySelector(".mt").onchange = e => p.m = e.target.checked ? 1 : 0;
+    c.querySelectorAll("input:not(.mt)").forEach(i => i.onchange = () => p.q = [...c.querySelectorAll("input:not(.mt):checked")].map(x => x.value));
+    c.querySelector("button").onclick = () => { D.photos.splice(D.photos.indexOf(p), 1); dessiner() }; g.append(c) });
+  $("n").textContent = msg || D.photos.length + " photos" }
+$("a").onchange = async e => { const rate = [];
+  for (const f of e.target.files) try { const im = await createImageBitmap(f, { imageOrientation: "from-image" }), k = Math.min(1, 1100 / Math.max(im.width, im.height)), v = document.createElement("canvas"); v.width = Math.round(im.width * k); v.height = Math.round(im.height * k); const x = v.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, v.width, v.height); x.drawImage(im, 0, 0, v.width, v.height);
+    const blob = await new Promise(r => v.toBlob(r, "image/jpeg", .82)); D.photos.unshift({ y: (f.name.match(/(19|20)\d\d/) || [""])[0], m: /montage/i.test(f.name) ? 1 : 0, q: ["annee", "lieu", "dept"], blob, url: URL.createObjectURL(blob) }) } catch (x) { rate.push(f.name) }
+  e.target.value = ""; dessiner(rate.length ? "Illisible : " + rate.join(", ") : ""); scrollTo(0, 0) };
+$("d").onclick = async () => { const m = D.photos.filter(p => !p.y || !p.q.length).length; if (m) { $("n").textContent = m + " photo(s) sans Noël ou sans question cochée."; return }
+  $("n").textContent = "Chiffrement…"; const a = document.createElement("a"); a.href = URL.createObjectURL(await BLL.fermer(D, code)); a.download = "photos.bll"; a.click(); $("n").textContent = "Remplace maintenant photos.bll sur GitHub par ce fichier." };
+</script></body></html>

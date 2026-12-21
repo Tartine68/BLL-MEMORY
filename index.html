@@ -1,0 +1,103 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#6f1d2b"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css"><title>BLL Mémory</title></head><body>
+<main class="app centre" id="app"><p>Chargement des souvenirs…</p></main>
+<script src="bll.js"></script>
+<script src="sons.js"></script>
+<script src="peerjs.min.js"></script>
+<script src="qrcode.js"></script>
+<script src="jeu.js"></script>
+<script>
+const $ = document.getElementById("app"); let D, code, peer, conn, essais = 0, vu = 0, relance, etat = "", chrono, qCour, monNom = mem.get("nom") || "";
+let pid = mem.get("pid"); if (!pid) { pid = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); mem.set("pid", pid) }
+function page(p) { $.className = p ? "app" : "app centre"; document.body.className = p ? "page" : ""; chrono?.stop(); document.querySelector(".zoom")?.remove(); scrollTo(0, 0) }
+
+async function demarrer() { code = decodeURIComponent(location.hash.slice(1)) || mem.get("code") || ""; code ? charger() : demanderCode("") }
+function demanderCode(msg) {
+  page(false);
+  $.innerHTML = LOGO + `<p>Scanne le QR code de la télé, ou tape les trois mots de la famille.</p><form class="ch"><label class="ch">Code<input id="c" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="mot-mot-mot"></label><p class="err" role="alert">${esc(msg)}</p><button class="aller">Entrer</button></form>`;
+  $.querySelector("form").onsubmit = e => { e.preventDefault(); code = document.getElementById("c").value.trim().toLowerCase().replace(/\s+/g, "-"); charger() };
+}
+async function charger() {
+  page(false); $.innerHTML = LOGO + '<p role="status">Chargement des souvenirs…</p>';
+  try { D = await chargerPack(code); mem.set("code", code); try { history.replaceState(null, "", "#" + code) } catch (e) {} accueil() }
+  catch (e) {
+    if (e.message === "code") { mem.set("code", ""); return demanderCode("Ce code n'ouvre pas les photos. Vérifie-le et réessaie.") }
+    $.innerHTML = LOGO + '<p class="err" role="alert">Les photos ne se chargent pas. Vérifie ta connexion.</p><button class="aller">Réessayer</button>'; $.querySelector("button").onclick = charger;
+  }
+}
+
+function accueil() {
+  etat = "accueil"; page(false);
+  $.innerHTML = LOGO + `<p>Tout le monde joue en même temps. La photo s'affiche ici et sur la télé : tu as 20 secondes pour répondre. Plus tu réponds vite, plus tu marques.</p>
+  <form class="ch"><label class="ch">Ton prénom<input id="nom" maxlength="20" required autocomplete="given-name" value="${esc(monNom)}"></label><button class="aller">Rejoindre la partie</button></form><button class="son" id="inv">Inviter quelqu'un avec le QR code</button>`; document.getElementById("inv").onclick = inviter;
+  $.querySelector("form").onsubmit = e => { e.preventDefault(); monNom = document.getElementById("nom").value.trim(); if (!monNom) return; mem.set("nom", monNom); SONS.reveil(); garderAllume(); essais = 0; attente("Connexion à la télé…"); relier() };
+  if (mem.get("enjeu") && Date.now() - mem.get("enjeu") < 36e5 && monNom) { attente("On te remet dans la partie…"); relier() }
+}
+function attente(msg, plus = "") {
+  etat = "attente"; page(false);
+  $.innerHTML = LOGO + `<h2 class="quest">${esc(monNom)}</h2><p role="status">${esc(msg)}</p>${plus}<button class="son" id="inv">Inviter quelqu'un avec le QR code</button><button class="son bs"></button>`; boutonSon(); document.getElementById("inv").onclick = inviter;
+}
+function inviter() { const z = document.createElement("button"); z.className = "zoom"; z.setAttribute("aria-label", "Fermer le QR code"); z.innerHTML = `<div class="etiq carteqr"><h1>BLL Mémory</h1>${qrInvitation(code)}<p>Scanne pour jouer. Touche pour fermer.</p></div>`; z.onclick = () => z.remove(); document.body.append(z); z.focus() }
+/* Sur les téléphones le son est coupé au départ : la télé s'en charge */
+function boutonSon() { const b = $.querySelector(".bs"), m = () => b.textContent = SONS.actif ? "Couper le son du téléphone" : "Mettre le son sur ce téléphone"; m(); b.onclick = () => { SONS.basculer(); m() } }
+if (mem.get("son") === null && SONS.actif) SONS.basculer();
+async function relier() {
+  clearTimeout(relance); try { peer?.destroy() } catch (e) {} const p = peer = creerPeer(), salle = await idSalle(code); let fini = false;
+  const rate = () => { if (fini || p !== peer) return; fini = true; essais++; conn = null; if (etat === "attente" || essais > 2) attente(essais < 2 ? "Connexion à la télé…" : "La télé ne répond pas. Est-ce que l'écran animateur est ouvert ? On réessaie…", essais > 2 ? '<button class="aller" id="seul">Jouer sans la télé</button>' : ""); const s = document.getElementById("seul"); if (s) s.onclick = () => { clearTimeout(relance); try { peer.destroy() } catch (e) {} peer = null; choixSeul() }; relance = setTimeout(relier, 2500) };
+  const limite = setTimeout(rate, 12000);
+  p.on("open", () => { if (p !== peer) return; const c = p.connect(salle, { reliable: true });
+    c.on("open", () => { clearTimeout(limite); if (p !== peer) return c.close(); conn = c; essais = 0; vu = Date.now(); mem.set("enjeu", Date.now()); c.send({ t: "moi", pid, nom: monNom }) });
+    c.on("data", m => { if (p === peer) { vu = Date.now(); recevoir(m) } }); c.on("close", () => { clearTimeout(limite); rate() }); c.on("error", rate) });
+  p.on("error", () => { clearTimeout(limite); rate() });
+}
+setInterval(() => { if (conn && peer && Date.now() - vu > 10000) { conn = null; relier() } }, 2000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && conn) { garderAllume(); if (Date.now() - vu > 5000) { conn = null; relier() } } });
+function recevoir(m) {
+  if (m.t === "salle") attente("Tu es dans la partie. Attends le départ, regarde la télé.");
+  else if (m.t === "pret") { attente("C'est parti, prépare-toi !"); SONS.jouer("page") }
+  else if (m.t === "q") afficher(m);
+  else if (m.t === "rev") reveler(m);
+  else if (m.t === "fin") fin(m);
+}
+function afficher(m) {
+  etat = "question"; page(true); qCour = { ...m, choisi: m.deja, rev: false }; const im = D.photos[m.ph];
+  $.innerHTML = `<div class="haut"><span>Page ${m.i + 1} sur ${m.n}</span>${CHRONO}<span class="km">${m.pts} pts</span></div>
+  <div class="tourne"><button class="photo ${m.i % 2 ? "d" : ""}" aria-label="Agrandir la photo"><img alt="Photo d'un Noël en famille" src="${im ? im.url : ""}"></button></div>
+  <h2 class="quest">${QUEST[m.type]}</h2><div class="choix ${m.type}">${m.choix.map((c, k) => `<button data-k="${k}">${esc(m.det ? c.jeu : c.vrai)}</button>`).join("")}</div><div id="suite" aria-live="polite"></div>`;
+  SONS.jouer("page"); const s = document.getElementById("suite"), moi = qCour;
+  chrono = lancerChrono($, m.passe || 0, () => { if (moi.choisi == null) { bloquer(null); s.innerHTML = '<div class="rep rate"><div class="b">Trop tard !</div></div>' ; moi.temps?.() } });
+  $.querySelector(".photo").onclick = () => { const z = document.createElement("button"); z.className = "zoom"; z.setAttribute("aria-label", "Fermer la photo"); z.innerHTML = `<img alt="" src="${im.url}">`; z.onclick = () => z.remove(); document.body.append(z); z.focus() };
+  const bloquer = k => $.querySelectorAll("[data-k]").forEach((b, n) => { b.disabled = true; b.classList.toggle("choisi", n === k); b.classList.toggle("non", n !== k) });
+  const recu = () => s.innerHTML = '<p>Réponse envoyée. On attend les autres…</p>';
+  $.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { if (moi.choisi != null || moi.rev) return; const k = moi.choisi = +b.dataset.k, e = Math.round(chrono.ecoule()); bloquer(k); if (moi.local) return moi.local(k, e); recu(); try { conn.send({ t: "r", i: m.i, k, e }) } catch (x) {} });
+  if (m.deja != null) { bloquer(m.deja); recu() }
+}
+function reveler(m) {
+  if (!qCour || qCour.i !== m.i) return; qCour.rev = true; chrono.stop(); document.querySelector(".zoom")?.remove(); const juste = m.g > 0;
+  SONS.reveil(); SONS.jouer(juste ? "bon" : qCour.choisi == null ? "temps" : "faux");
+  $.querySelectorAll("[data-k]").forEach((b, n) => { const c = qCour.choix[n]; b.disabled = true; b.className = n === m.bon ? "ok" : n === qCour.choisi ? "ko" : "non"; if (qCour.det && c.jeu !== c.vrai) b.innerHTML = `${esc(c.jeu)}<small>${esc(c.vrai)}</small>` });
+  $.querySelector(".km").textContent = m.pts + " pts";
+  document.getElementById("suite").innerHTML = `<div class="rep ${juste ? "" : "rate"}"><div class="b">${juste ? "Bien vu, +" + m.g : qCour.choisi == null ? "Trop tard !" : "Raté !"}</div><p>${esc(solution(D, qCour.ph))}</p>${m.rang ? `<p>Tu es ${m.rang === 1 ? "1er" : m.rang + "e"} sur ${m.nb}.</p>` : ""}</div>`;
+}
+const MOT = (ok, n) => ok >= n * .9 ? "Tu pourrais écrire l'album toi-même." : ok >= n * .7 ? "Belle mémoire, tu as droit à une part de bûche." : ok >= n * .4 ? "Il manque quelques pages à ton album." : "Tu étais là, au moins ?";
+function fin(m) {
+  etat = "fin"; mem.set("enjeu", ""); page(false); SONS.jouer("fin"); const ok = m.res.filter(Boolean).length;
+  $.innerHTML = `<h2 style="font-size:44px">${esc(monNom)}</h2><div><span class="score b">${m.pts}</span> <span class="b" style="font-size:32px">points</span></div>${m.rang ? `<h2 class="quest">${m.rang === 1 ? "1er" : m.rang + "e"} sur ${m.nb}</h2>` : ""}<p>${ok} bonnes réponses sur ${m.res.length}</p><div class="bilan">${m.res.map((r, i) => `<i class="${r ? "ok" : ""}">${i + 1}</i>`).join("")}</div><p>${MOT(ok, m.res.length)}</p>${m.seul ? '<button class="aller" id="re">Retour</button>' : "<p>Garde cette page ouverte pour la prochaine série.</p>"}`;
+  if (m.seul) document.getElementById("re").onclick = accueil;
+}
+/* Secours sans télé : même série choisie par tous, chacun sur son téléphone */
+function choixSeul() {
+  page(false); let ser = 1;
+  $.innerHTML = LOGO + `<p>Sans la télé, choisissez tous la même série et appuyez ensemble sur « Ouvrir l'album ». Comparez vos scores à la fin.</p><div class="etapes">${Array.from({ length: SERIES }, (_, i) => `<button data-m="${i + 1}" aria-label="Série ${i + 1}" aria-pressed="${!i}">${i + 1}</button>`).join("")}</div><button class="aller" id="go">Ouvrir l'album</button><button class="son" id="re">Retour</button>`;
+  $.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { ser = +b.dataset.m; $.querySelectorAll("[data-m]").forEach(x => x.setAttribute("aria-pressed", x === b)) });
+  document.getElementById("re").onclick = accueil; document.getElementById("go").onclick = () => { SONS.reveil(); seul(tirer(D, ser)) };
+}
+function seul(qs) {
+  let pts = 0, i = 0; const res = [];
+  const suivante = () => { const q = qs[i]; afficher({ ...q, bon: undefined, i, n: qs.length, det: true, pts });
+    const clore = (k, e) => { const g = points(k === q.bon, e); pts += g; res.push(g > 0); reveler({ i, bon: q.bon, g, pts }); const b = document.createElement("button"); b.className = "aller"; b.style.marginTop = "12px"; b.textContent = i + 1 < qs.length ? "Tourner la page" : "Mon score"; b.onclick = () => ++i < qs.length ? suivante() : fin({ pts, res, seul: true }); const s = document.getElementById("suite"); s.append(b); b.scrollIntoView({ block: "end", behavior: "smooth" }) };
+    qCour.local = clore; qCour.temps = () => clore(null, DUREE) };
+  suivante();
+}
+addEventListener("hashchange", () => location.reload());
+demarrer();
+</script></body></html>
