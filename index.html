@@ -1,10 +1,12 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#6f1d2b"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css"><title>BLL Mémory</title></head><body>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#6f1d2b"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=3"><title>BLL Mémory</title></head><body>
 <main class="app centre" id="app"><p>Chargement des souvenirs…</p></main>
-<script src="bll.js"></script>
-<script src="sons.js"></script>
-<script src="peerjs.min.js"></script>
-<script src="qrcode.js"></script>
-<script src="jeu.js"></script>
+<script src="bll.js?v=3"></script>
+<script src="sons.js?v=3"></script>
+<script src="peerjs.min.js?v=3"></script>
+<script src="qrcode.js?v=3"></script>
+<script src="mqtt.min.js?v=3"></script>
+<script src="relais.js?v=3"></script>
+<script src="jeu.js?v=3"></script>
 <script>
 const $ = document.getElementById("app"); let D, code, peer, conn, essais = 0, vu = 0, relance, etat = "", chrono, qCour, monNom = mem.get("nom") || "";
 let pid = mem.get("pid"); if (!pid) { pid = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); mem.set("pid", pid) }
@@ -40,17 +42,24 @@ function inviter() { const z = document.createElement("button"); z.className = "
 /* Sur les téléphones le son est coupé au départ : la télé s'en charge */
 function boutonSon() { const b = $.querySelector(".bs"), m = () => b.textContent = SONS.actif ? "Couper le son du téléphone" : "Mettre le son sur ce téléphone"; m(); b.onclick = () => { SONS.basculer(); m() } }
 if (mem.get("son") === null && SONS.actif) SONS.basculer();
+/* Deux chemins vers la télé : en direct (PeerJS), et par le relais si le direct ne passe pas en 3 secondes. Le premier qui répond gagne. */
+let nEssai = 0, relais;
+function couperLiens() { nEssai++; clearTimeout(relance); conn = null; try { peer?.destroy() } catch (e) {} peer = null; relais?.fermer(); relais = null }
 async function relier() {
-  clearTimeout(relance); try { peer?.destroy() } catch (e) {} const p = peer = creerPeer(), salle = await idSalle(code); let fini = false;
-  const rate = () => { if (fini || p !== peer) return; fini = true; essais++; conn = null; if (etat === "attente" || essais > 2) attente(essais < 2 ? "Connexion à la télé…" : "La télé ne répond pas. Est-ce que l'écran animateur est ouvert ? On réessaie…", essais > 2 ? '<button class="aller" id="seul">Jouer sans la télé</button>' : ""); const s = document.getElementById("seul"); if (s) s.onclick = () => { clearTimeout(relance); try { peer.destroy() } catch (e) {} peer = null; choixSeul() }; relance = setTimeout(relier, 2500) };
-  const limite = setTimeout(rate, 12000);
-  p.on("open", () => { if (p !== peer) return; const c = p.connect(salle, { reliable: true });
-    c.on("open", () => { clearTimeout(limite); if (p !== peer) return c.close(); conn = c; essais = 0; vu = Date.now(); mem.set("enjeu", Date.now()); c.send({ t: "moi", pid, nom: monNom }) });
-    c.on("data", m => { if (p === peer) { vu = Date.now(); recevoir(m) } }); c.on("close", () => { clearTimeout(limite); rate() }); c.on("error", rate) });
-  p.on("error", () => { clearTimeout(limite); rate() });
+  couperLiens(); const moi = nEssai; let gagne = false; const actuel = () => moi === nEssai;
+  const rate = () => { if (!actuel()) return; couperLiens(); essais++;
+    if (etat === "attente" || essais > 1) { attente(essais < 2 ? "Connexion à la télé…" : "La télé ne répond pas. Est-ce que l'écran animateur est ouvert ? On réessaie…", essais > 1 ? '<button class="aller" id="seul">Jouer sans la télé</button>' : ""); const s = document.getElementById("seul"); if (s) s.onclick = () => { couperLiens(); choixSeul() } }
+    relance = setTimeout(relier, 1500) };
+  const limite = setTimeout(() => { if (!gagne) rate() }, 11000);
+  const adopter = (c, voie) => { if (!actuel() || gagne) { try { c.close() } catch (e) {} return } gagne = true; clearTimeout(limite); conn = c; essais = 0; vu = Date.now(); mem.set("enjeu", Date.now()); mem.set("voie", voie);
+    c.on("data", m => { if (conn === c) { vu = Date.now(); recevoir(m) } }); c.on("close", () => { if (conn === c) rate() });
+    if (voie === "direct") { relais?.fermer(); relais = null } else { try { peer?.destroy() } catch (e) {} peer = null }
+    c.send({ t: "moi", pid, nom: monNom }) };
+  setTimeout(() => { if (actuel() && !gagne) relais = RELAIS.telephone(code, c => adopter(c, "relais")) }, mem.get("voie") === "relais" ? 0 : 3000);
+  try { const salle = await idSalle(code); if (!actuel() || gagne) return; const p = peer = creerPeer(); p.on("error", () => {}); p.on("open", () => { if (!actuel() || gagne) return; const c = p.connect(salle, { reliable: true }); c.on("open", () => adopter(c, "direct")); c.on("error", () => {}) }) } catch (e) {}
 }
-setInterval(() => { if (conn && peer && Date.now() - vu > 10000) { conn = null; relier() } }, 2000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && conn) { garderAllume(); if (Date.now() - vu > 5000) { conn = null; relier() } } });
+setInterval(() => { if (conn && Date.now() - vu > 10000) relier() }, 2000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && conn) { garderAllume(); if (Date.now() - vu > 5000) relier() } });
 function recevoir(m) {
   if (m.t === "salle") attente("Tu es dans la partie. Attends le départ, regarde la télé.");
   else if (m.t === "pret") { attente("C'est parti, prépare-toi !"); SONS.jouer("page") }

@@ -39,7 +39,7 @@ function lancerChrono(racine, dejaPasse, fin) {
     if (e >= DUREE) { arret = true; ch.classList.remove("vite"); return fin() } raf = requestAnimationFrame(tic) };
   tic(); return { ecoule: () => performance.now() - t0, stop() { arret = true; cancelAnimationFrame(raf); ch.classList.remove("vite") } };
 }
-async function idSalle(code) { const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("salle:" + BLL.norm(code))); return "bllm" + [...new Uint8Array(h)].slice(0, 12).map(x => x.toString(16).padStart(2, "0")).join("") }
+const idSalle = async code => (await RELAIS.secrets(code)).salle;
 const creerPeer = id => { const o = window.BLLM_PEER || {}; return id ? new Peer(id, o) : new Peer(o) };
 /* QR code d'invitation : mène à la page des joueurs, code compris */
 function qrInvitation(code) { const q = qrcode(0, "M"); q.addData(new URL("./", location.href).href + "#" + encodeURIComponent(code)); q.make(); return q.createSvgTag({ cellSize: 8, margin: 16, scalable: true }) }
