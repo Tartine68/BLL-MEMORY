@@ -1,12 +1,12 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#6f1d2b"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=6"><title>BLL Mémory</title></head><body>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#6f1d2b"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=9"><title>BLL Mémory</title></head><body>
 <main class="app centre" id="app"><p>Chargement des souvenirs…</p></main>
-<script src="bll.js?v=6"></script>
-<script src="sons.js?v=6"></script>
-<script src="peerjs.min.js?v=6"></script>
-<script src="qrcode.js?v=6"></script>
-<script src="mqtt.min.js?v=6"></script>
-<script src="relais.js?v=6"></script>
-<script src="jeu.js?v=6"></script>
+<script src="bll.js?v=9"></script>
+<script src="sons.js?v=9"></script>
+<script src="peerjs.min.js?v=9"></script>
+<script src="qrcode.js?v=9"></script>
+<script src="mqtt.min.js?v=9"></script>
+<script src="relais.js?v=9"></script>
+<script src="jeu.js?v=9"></script>
 <script>
 const $ = document.getElementById("app"); let D, code, peer, conn, essais = 0, vu = 0, relance, etat = "", chrono, qCour, monNom = mem.get("nom") || "";
 let pid = mem.get("pid"); if (!pid) { pid = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); mem.set("pid", pid) }
@@ -29,7 +29,7 @@ async function charger() {
 
 function accueil() {
   etat = "accueil"; page(false);
-  $.innerHTML = LOGO + `<p>Tout le monde joue en même temps. La photo s'affiche ici et sur la télé : tu as 20 secondes pour répondre. Plus tu réponds vite, plus tu marques.</p>
+  $.innerHTML = LOGO + `<p>Tout le monde joue en même temps. La photo s'affiche ici et sur la télé : tu as ${DUREE / 1000} secondes pour répondre. Plus tu réponds vite, plus tu marques.</p>
   <form class="ch"><label class="ch">Ton prénom<input id="nom" maxlength="20" required autocomplete="given-name" value="${esc(monNom)}"></label><button class="aller">Rejoindre la partie</button></form><button class="son" id="inv">Inviter quelqu'un avec le QR code</button>`; document.getElementById("inv").onclick = inviter;
   $.querySelector("form").onsubmit = e => { e.preventDefault(); monNom = document.getElementById("nom").value.trim(); if (!monNom) return; mem.set("nom", monNom); SONS.reveil(); garderAllume(); essais = 0; attente("Connexion à la télé…"); relier() };
   if (mem.get("enjeu") && Date.now() - mem.get("enjeu") < 36e5 && monNom) { attente("On te remet dans la partie…"); relier() }
@@ -95,10 +95,9 @@ function fin(m) {
 }
 /* Secours sans télé : même série choisie par tous, chacun sur son téléphone */
 function choixSeul() {
-  page(false); let ser = 1;
-  $.innerHTML = LOGO + `<p>Sans la télé, choisissez tous la même série et appuyez ensemble sur « Ouvrir l'album ». Comparez vos scores à la fin.</p><div class="etapes">${Array.from({ length: SERIES }, (_, i) => `<button data-m="${i + 1}" aria-label="Série ${i + 1}" aria-pressed="${!i}">${i + 1}</button>`).join("")}</div><button class="aller" id="go">Ouvrir l'album</button><button class="son" id="re">Retour</button>`;
-  $.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { ser = +b.dataset.m; $.querySelectorAll("[data-m]").forEach(x => x.setAttribute("aria-pressed", x === b)) });
-  document.getElementById("re").onclick = accueil; document.getElementById("go").onclick = () => { SONS.reveil(); seul(tirer(D, ser)) };
+  page(false);
+  $.innerHTML = LOGO + `<p>Sans la télé, chacun joue une série de ${N} questions tirées au hasard. Comparez vos scores à la fin.</p><button class="aller" id="go">Ouvrir l'album</button><button class="son" id="re">Retour</button>`;
+  document.getElementById("re").onclick = accueil; document.getElementById("go").onclick = () => { SONS.reveil(); seul(tirer(D)) };
 }
 function seul(qs) {
   let pts = 0, i = 0; const res = [];
